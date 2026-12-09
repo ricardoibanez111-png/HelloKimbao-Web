@@ -114,6 +114,27 @@ document.getElementById('bleConnect').onclick = async function () {
         const message = new TextDecoder().decode(value);
 
         this.textContent = 'Bluetooth conectado';
+
+document.getElementById('status').textContent = '● LilyGO conectada';
+
+const feedButton = document.querySelector('button[data-act="feed"]');
+
+feedButton.disabled = false;
+
+feedButton.onclick = async function () {
+    try {
+        await kimbaoCharacteristic.writeValue(
+            new TextEncoder().encode('feed')
+        );
+
+        const response = await kimbaoCharacteristic.readValue();
+
+        alert('Kimbao: ' + new TextDecoder().decode(response));
+
+    } catch (error) {
+        alert('Error: ' + error.message);
+    }
+};
         this.style.background = '#27965b';
 
         alert('Kimbao: ' + message);
@@ -122,6 +143,10 @@ document.getElementById('bleConnect').onclick = async function () {
             this.textContent = 'Conectar por Bluetooth';
             this.style.background = '#b61b60';
             kimbaoCharacteristic = null;
+
+document.getElementById('status').textContent = 'Esperando Bluetooth';
+
+document.querySelector('button[data-act="feed"]').disabled = true;
         });
 
     } catch (error) {
