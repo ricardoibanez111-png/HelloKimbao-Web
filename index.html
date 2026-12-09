@@ -85,13 +85,93 @@ update();setInterval(()=>{paint();effect()},90);
 <script>
 let kimbaoDevice;
 let kimbaoCharacteristic;
+let bluetoothBusy = false;
+let syncTimer;
 
-document.getElementById('bleConnect').onclick = async function () {
+const connectButton = document.getElementById('bleConnect');
+
+const kimbaoMoods = [
+    'reposo',
+    'comiendo',
+    'feliz',
+    'jugando',
+    'limpia',
+    'dormida',
+    'despierta',
+    'cansada',
+    'llena'
+];
+
+function applyBluetoothState(value) {
+    const message = new TextDecoder().decode(value);
+    const values = message.split(',').map(Number);
+
+    if (values.length !== 6 ||
+        values.some(v => !Number.isInteger(v))) {
+        throw new Error('Estado no válido');
+    }
+
+    s.food = values[0];
+    s.joy = values[1];
+    s.energy = values[2];
+    s.clean = values[3];
+    s.sleeping = values[4] === 1;
+    s.mood = kimbaoMoods[values[5]] || 'reposo';
+
+    update();
+}
+
+async function bluetoothRequest(action = null) {
+    if (!kimbaoCharacteristic || bluetoothBusy) return;
+
+    bluetoothBusy = true;
+
+    try {
+        if (action) {
+            await kimbaoCharacteristic.writeValue(
+                new TextEncoder().encode(action)
+            );
+        }
+
+        const value = await kimbaoCharacteristic.readValue();
+
+        applyBluetoothState(value);
+
+    } catch (error) {
+        console.error(error);
+        document.getElementById('status').textContent =
+            'Error de comunicación';
+
+    } finally {
+        bluetoothBusy = false;
+    }
+}
+
+function bluetoothDisconnected() {
+    clearInterval(syncTimer);
+
+    kimbaoCharacteristic = null;
+    ready = false;
+
+    connectButton.textContent = 'Conectar por Bluetooth';
+    connectButton.style.background = '#b61b60';
+    connectButton.disabled = false;
+
+    document.getElementById('status').textContent =
+        'Esperando Bluetooth';
+
+    buttons.forEach(b => b.disabled = true);
+}
+
+connectButton.onclick = async function () {
     try {
         if (!navigator.bluetooth) {
             alert('Bluetooth no disponible en este navegador.');
             return;
         }
+
+        connectButton.disabled = true;
+        connectButton.textContent = 'Conectando...';
 
         kimbaoDevice = await navigator.bluetooth.requestDevice({
             filters: [{ name: 'Hello-Kimbao' }],
@@ -99,6 +179,11 @@ document.getElementById('bleConnect').onclick = async function () {
                 '12345678-1234-1234-1234-123456789abc'
             ]
         });
+
+        kimbaoDevice.addEventListener(
+            'gattserverdisconnected',
+            bluetoothDisconnected
+        );
 
         const server = await kimbaoDevice.gatt.connect();
 
@@ -111,45 +196,39 @@ document.getElementById('bleConnect').onclick = async function () {
         );
 
         const value = await kimbaoCharacteristic.readValue();
-        const message = new TextDecoder().decode(value);
 
-        this.textContent = 'Bluetooth conectado';
+        applyBluetoothState(value);
 
-document.getElementById('status').textContent = '● LilyGO conectada';
+        ready = true;
 
-const feedButton = document.querySelector('button[data-act="feed"]');
+        connectButton.textContent = 'Bluetooth conectado';
+        connectButton.style.background = '#27965b';
 
-feedButton.disabled = false;
+        document.getElementById('status').textContent =
+            '● LilyGO conectada';
 
-feedButton.onclick = async function () {
-    try {
-        await kimbaoCharacteristic.writeValue(
-            new TextEncoder().encode('feed')
-        );
+        buttons.forEach(button => {
+            button.disabled = false;
 
-        const response = await kimbaoCharacteristic.readValue();
-
-        alert('Kimbao: ' + new TextDecoder().decode(response));
-
-    } catch (error) {
-        alert('Error: ' + error.message);
-    }
-};
-        this.style.background = '#27965b';
-
-        alert('Kimbao: ' + message);
-
-        kimbaoDevice.addEventListener('gattserverdisconnected', () => {
-            this.textContent = 'Conectar por Bluetooth';
-            this.style.background = '#b61b60';
-            kimbaoCharacteristic = null;
-
-document.getElementById('status').textContent = 'Esperando Bluetooth';
-
-document.querySelector('button[data-act="feed"]').disabled = true;
+            button.onclick = () => {
+                bluetoothRequest(button.dataset.act);
+            };
         });
 
+        clearInterval(syncTimer);
+
+        syncTimer = setInterval(
+            () => bluetoothRequest(),
+            900
+        );
+
     } catch (error) {
+        if (kimbaoDevice?.gatt.connected) {
+            kimbaoDevice.gatt.disconnect();
+        }
+
+        bluetoothDisconnected();
+
         alert('Error Bluetooth: ' + error.message);
     }
 };
